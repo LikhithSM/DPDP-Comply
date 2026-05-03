@@ -2,6 +2,7 @@ import nodemailer from "nodemailer";
 import { NextRequest, NextResponse } from "next/server";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { getAuthenticatedUser } from "@/lib/auth";
 
 type CreateBreachBody = {
   companyId: string;
@@ -147,24 +148,17 @@ function buildEmailText(params: {
 }
 
 function getMailTransporter() {
-  const host = process.env.SMTP_HOST;
-  const portValue = process.env.SMTP_PORT;
-  const user = process.env.SMTP_USER;
-  const pass = process.env.SMTP_PASS;
+  const user = process.env.EMAIL_USER;
+  const pass = process.env.EMAIL_PASSWORD;
 
-  if (!host || !portValue || !user || !pass) {
-    return null;
-  }
-
-  const port = Number(portValue);
-  if (!Number.isFinite(port)) {
+  if (!user || !pass) {
     return null;
   }
 
   return nodemailer.createTransport({
-    host,
-    port,
-    secure: port === 465,
+    host: "smtp.gmail.com",
+    port: 587,
+    secure: false,
     auth: {
       user,
       pass,
@@ -172,24 +166,12 @@ function getMailTransporter() {
   });
 }
 
-export async function GET(request: NextRequest) {
+export async function GET() {
   try {
-    const companyId = request.nextUrl.searchParams.get("companyId")?.trim();
-    if (!companyId) {
-      return jsonResponse({ error: "companyId is required." }, 400);
-    }
-
-    const company = await prisma.user.findUnique({
-      where: { id: companyId },
-      select: { companyName: true, plan: true },
-    });
-
-    if (!company) {
-      return jsonResponse({ error: "Company not found." }, 404);
-    }
+    const user = await getAuthenticatedUser();
 
     const breaches = await prisma.breachLog.findMany({
-      where: { companyId },
+      where: { companyId: user.id },
       orderBy: { detectedAt: "desc" },
       select: {
         id: true,
@@ -224,19 +206,23 @@ export async function GET(request: NextRequest) {
 
     return jsonResponse(
       {
-        companyName: company.companyName,
-        plan: company.plan,
+        companyName: user.companyName,
+        plan: user.plan,
         items,
       },
       200,
     );
-  } catch {
+  } catch (error) {
+    if (error instanceof Response) {
+      return error;
+    }
     return jsonResponse({ error: "Internal server error." }, 500);
   }
 }
 
 export async function POST(request: NextRequest) {
   try {
+    const user = await getAuthenticatedUser();
     const rawBody: unknown = await request.json();
     const body = parseCreateBody(rawBody);
 
@@ -248,22 +234,6 @@ export async function POST(request: NextRequest) {
     if (Number.isNaN(detectedAt.getTime())) {
       return jsonResponse({ error: "Invalid detectedAt value." }, 400);
     }
-
-    const company = await prisma.user.findUnique({
-      where: { id: body.companyId },
-      select: { id: true, companyName: true, email: true },
-    });
-
-    if (!company) {
-      return jsonResponse({ error: "Company not found." }, 404);
-    }
-
-    const deadline = getDeadline(detectedAt);
-    const hoursRemaining = getHoursRemaining(deadline);
-
-    const breach = await prisma.breachLog.create({
-      data: {
-        companyId: body.companyId,
         description: body.description,
         severity: body.severity,
         affectedUsersCount: body.affectedUsersCount,
@@ -287,7 +257,7 @@ export async function POST(request: NextRequest) {
       return jsonResponse({ error: "SMTP configuration is missing." }, 500);
     }
 
-    const fromEmail = process.env.SMTP_FROM || process.env.SMTP_USER;
+    const fromEmail = process.env.EMAIL_USER;
     if (!fromEmail) {
       await prisma.breachLog.update({
         where: { id: breach.id },
@@ -298,7 +268,7 @@ export async function POST(request: NextRequest) {
 
     const subject = `ACTION REQUIRED: Data Breach Notification - ${hoursRemaining} hours remaining`;
     const text = buildEmailText({
-      companyName: company.companyName,
+      companyName: user.companyName,
       description: body.description,
       severity: body.severity,
       affectedUsersCount: body.affectedUsersCount,

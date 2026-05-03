@@ -55,24 +55,17 @@ function verifySignature(rawBody: string, signature: string | null): boolean {
 }
 
 function getMailTransporter() {
-  const host = process.env.SMTP_HOST;
-  const portValue = process.env.SMTP_PORT;
-  const user = process.env.SMTP_USER;
-  const pass = process.env.SMTP_PASS;
+  const user = process.env.EMAIL_USER;
+  const pass = process.env.EMAIL_PASSWORD;
 
-  if (!host || !portValue || !user || !pass) {
-    return null;
-  }
-
-  const port = Number(portValue);
-  if (!Number.isFinite(port)) {
+  if (!user || !pass) {
     return null;
   }
 
   return nodemailer.createTransport({
-    host,
-    port,
-    secure: port === 465,
+    host: "smtp.gmail.com",
+    port: 587,
+    secure: false,
     auth: {
       user,
       pass,
@@ -111,7 +104,7 @@ async function sendConfirmationEmail(params: {
   plan?: PlanName;
 }) {
   const transporter = getMailTransporter();
-  const from = process.env.SMTP_FROM || process.env.SMTP_USER;
+  const from = process.env.EMAIL_USER;
 
   if (!transporter || !from) {
     return false;

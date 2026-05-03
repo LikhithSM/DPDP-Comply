@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { getAuthenticatedUser } from "@/lib/auth";
 
 type GeneratePolicyBody = {
   companyId: string;
@@ -154,6 +155,7 @@ function extractPolicyText(response: AnthropicResponse): string {
 
 export async function POST(request: NextRequest) {
   try {
+    const user = await getAuthenticatedUser();
     const rawBody: unknown = await request.json();
     const body = parseBody(rawBody);
 
@@ -164,21 +166,6 @@ export async function POST(request: NextRequest) {
           error: "Invalid request body.",
         },
         400,
-      );
-    }
-
-    const company = await prisma.user.findUnique({
-      where: { id: body.companyId },
-      select: { id: true },
-    });
-
-    if (!company) {
-      return jsonResponse(
-        {
-          success: false,
-          error: "Company not found.",
-        },
-        404,
       );
     }
 
@@ -251,7 +238,7 @@ export async function POST(request: NextRequest) {
     const policy = await prisma.$transaction(async (tx) => {
       await tx.privacyPolicy.updateMany({
         where: {
-          companyId: body.companyId,
+          companyId: user.id,
           language: body.language,
           isActive: true,
         },
@@ -260,7 +247,7 @@ export async function POST(request: NextRequest) {
 
       return tx.privacyPolicy.create({
         data: {
-          companyId: body.companyId,
+          companyId: user.id,
           version: nextVersion,
           language: body.language,
           generatedText,
