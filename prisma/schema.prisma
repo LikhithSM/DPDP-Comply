@@ -1,0 +1,182 @@
+generator client {
+	provider = "prisma-client-js"
+}
+
+datasource db {
+	provider = "postgresql"
+}
+
+enum Plan {
+	STARTUP
+	GROWTH
+	SCALE
+}
+
+enum DataSubjectRequestType {
+	ACCESS
+	DELETE
+	CORRECT
+	WITHDRAW_CONSENT
+}
+
+enum DataSubjectRequestStatus {
+	PENDING
+	IN_PROGRESS
+	RESOLVED
+	REJECTED
+}
+
+enum BreachSeverity {
+	LOW
+	MEDIUM
+	HIGH
+	CRITICAL
+}
+
+model User {
+	id                 String               @id @default(uuid())
+	email              String               @unique
+	companyName        String
+	website            String?
+	plan               Plan                 @default(STARTUP)
+	isActive           Boolean              @default(true)
+	createdAt          DateTime             @default(now())
+	updatedAt          DateTime             @updatedAt
+	razorpayCustomerId String?
+	scriptKey          String               @unique @default(uuid())
+
+	consentLogs         ConsentLog[]
+	dataSubjectRequests DataSubjectRequest[]
+	privacyPolicies     PrivacyPolicy[]
+	breachLogs          BreachLog[]
+	auditReports        AuditReport[]
+
+	@@index([plan])
+	@@index([isActive])
+	@@index([createdAt])
+}
+
+model ConsentLog {
+	id                 String   @id @default(uuid())
+	scriptKey          String
+	visitorId          String
+	consentGiven       Boolean
+	consentTypes       Json
+	consentHash        String
+	ipAddress          String?
+	userAgent          String?
+	pageUrl            String
+	timestamp          DateTime @default(now())
+	purposeDescription String?
+	isWithdrawn        Boolean  @default(false)
+	withdrawnAt        DateTime?
+	createdAt          DateTime @default(now())
+	updatedAt          DateTime @updatedAt
+
+	user User @relation(fields: [scriptKey], references: [scriptKey], onDelete: Cascade)
+
+	@@index([scriptKey])
+	@@index([visitorId])
+	@@index([timestamp])
+	@@index([consentGiven])
+	@@index([consentHash])
+	@@index([isWithdrawn])
+	@@index([scriptKey, timestamp])
+	@@index([scriptKey, visitorId])
+}
+
+model DataSubjectRequest {
+	id               String                   @id @default(uuid())
+	companyId        String
+	requesterEmail   String
+	requesterName    String?
+	requestType      DataSubjectRequestType
+	status           DataSubjectRequestStatus @default(PENDING)
+	description      String?
+	identityProofUrl String?
+	createdAt        DateTime                 @default(now())
+	updatedAt        DateTime                 @updatedAt
+	dueDate          DateTime
+	resolvedAt       DateTime?
+	resolutionNotes  String?
+
+	company User @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+	@@index([companyId])
+	@@index([status])
+	@@index([requestType])
+	@@index([createdAt])
+	@@index([dueDate])
+	@@index([companyId, status])
+	@@index([companyId, requestType])
+}
+
+model PrivacyPolicy {
+	id                   String   @id @default(uuid())
+	companyId            String
+	version              Int
+	language             String
+	generatedText        String
+	dataTypesCollected   Json
+	purposesOfProcessing Json
+	thirdPartyTools      Json
+	retentionPeriod      String
+	createdAt            DateTime @default(now())
+	updatedAt            DateTime @updatedAt
+	isActive             Boolean  @default(true)
+
+	company User @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+	@@unique([companyId, version, language])
+	@@index([companyId])
+	@@index([isActive])
+	@@index([createdAt])
+	@@index([companyId, isActive])
+}
+
+model BreachLog {
+	id                 String         @id @default(uuid())
+	companyId          String
+	description        String
+	severity           BreachSeverity
+	affectedUsersCount Int
+	dataTypesAffected  Json
+	detectedAt         DateTime       @default(now())
+	notifiedAt         DateTime?
+	notificationStatus String
+	remedialMeasures   String?
+	hoursToDeadline    Int            @default(72)
+	createdAt          DateTime       @default(now())
+	updatedAt          DateTime       @updatedAt
+
+	company User @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+	@@index([companyId])
+	@@index([severity])
+	@@index([detectedAt])
+	@@index([notificationStatus])
+	@@index([companyId, severity])
+	@@index([companyId, detectedAt])
+}
+
+model AuditReport {
+	id                  String   @id @default(uuid())
+	companyId           String
+	reportType          String
+	generatedAt         DateTime @default(now())
+	reportData          Json
+	coveragePeriodStart DateTime
+	coveragePeriodEnd   DateTime
+	createdAt           DateTime @default(now())
+	updatedAt           DateTime @updatedAt
+
+	company User @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+	@@index([companyId])
+	@@index([reportType])
+	@@index([generatedAt])
+	@@index([companyId, reportType])
+	@@index([companyId, generatedAt])
+	@@index([coveragePeriodStart])
+	@@index([coveragePeriodEnd])
+}
